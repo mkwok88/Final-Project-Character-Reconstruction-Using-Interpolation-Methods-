@@ -1,17 +1,19 @@
 """
-Run the full experiment: reconstruct every character with each method at
-several sampling levels, save a results table and the figures.
+Run the dataset evaluation, reports, and the original PDF figure exports.
 
 Usage
 -----
-    python main.py                                  # synthetic test letters
+    python main.py                                  # auto-detect the real dataset
     python main.py --data data/mixoutALL_shifted.mat   # real UCI dataset
     python main.py --data data/mixoutALL_shifted.mat --max-per-letter 30
+    python main.py --synthetic                       # synthetic test letters
 """
 
-import argparse
 import csv
 import os
+from pathlib import Path
+
+os.environ.setdefault("MPLCONFIGDIR", str(Path(os.environ.get("TMPDIR", "/tmp")) / "character-reconstruction-matplotlib"))
 
 import numpy as np
 import matplotlib
@@ -19,39 +21,19 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from data_loader import load_uci_characters, synthetic_characters
-from evaluation import METHODS, kept_indices, reconstruct, reconstruction_error
-
-# Keep every k-th point. k = 5 keeps 20% of the points, k = 20 keeps 5%.
-K_VALUES = [3, 5, 8, 10, 15, 20]
-FIG_DIR = "figures"
-
+from evaluation import K_VALUES, METHODS, kept_indices, reconstruct
 
 def run_experiment(characters):
-    """Return a list of result rows (one per method and k)."""
-    rows = []
-    for method in METHODS:
-        for k in K_VALUES:
-            rmse, maxe = [], []
-            for ch in characters:
-                idx = kept_indices(len(ch["x"]), k)
-                err = reconstruction_error(ch, idx, method)
-                rmse.append(err["rmse"])
-                maxe.append(err["max"])
-            rows.append({
-                "method": method,
-                "k": k,
-                "percent_kept": round(100.0 / k, 1),
-                "median_rmse": np.median(rmse),
-                "mean_rmse": np.mean(rmse),
-                "median_max_error": np.median(maxe),
-            })
+    """Return summary rows using the shared three-method evaluation."""
+    from evaluation import run_experiment as evaluate
+
+    rows, _ = evaluate(characters, K_VALUES)
     return rows
 
 
 def save_table(rows, path):
     with open(path, "w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()), lineterminator="\n")
         writer.writeheader()
         for r in rows:
             writer.writerow({key: (f"{v:.6g}" if isinstance(v, float) else v) for key, v in r.items()})
@@ -86,6 +68,13 @@ def _draw_reconstruction(ax, char, idx, x_rec, y_rec, title):
     pad = 0.3 * max(np.ptp(char["x"]), np.ptp(char["y"]))
     ax.set_xlim(char["x"].min() - pad, char["x"].max() + pad)
     ax.set_ylim(char["y"].min() - pad, char["y"].max() + pad)
+    xmin, xmax = ax.get_xlim()
+    ymin, ymax = ax.get_ylim()
+    if (not np.isfinite(x_rec).all() or not np.isfinite(y_rec).all()
+            or np.any((x_rec < xmin) | (x_rec > xmax) | (y_rec < ymin) | (y_rec > ymax))):
+        ax.text(0.5, 0.98, "Curve extends outside the view", transform=ax.transAxes,
+                ha="center", va="top", fontsize=7,
+                bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.85, "pad": 2})
 
 
 def plot_example(char, k, path):
@@ -96,7 +85,7 @@ def plot_example(char, k, path):
         x_rec, y_rec = reconstruct(char, idx, method)
         _draw_reconstruction(ax, char, idx, x_rec, y_rec, method)
     axes[0].legend(loc="lower left", fontsize=7)
-    fig.suptitle(f"Letter '{char['label']}', keeping every {k}th point ({100 // k}% of points)")
+    fig.suptitle(f"Letter '{char['label']}', every {k}th point ({len(idx)}/{len(char['x'])} points kept)")
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
@@ -120,34 +109,20 @@ def plot_runge(char, k_few, k_many, path):
     plt.close(fig)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--data", help="path to mixoutALL_shifted.mat (omit for synthetic letters)")
-    parser.add_argument("--max-per-letter", type=int, default=None,
-                        help="limit characters per letter (faster runs)")
-    args = parser.parse_args()
+def _save_pdf_figures(characters, rows, output_dir, primary_k):
+    figure_dir = Path(output_dir) / "figures"
+    figure_dir.mkdir(parents=True, exist_ok=True)
+    plot_error_vs_points(rows, figure_dir / "error_vs_points.pdf")
+    plot_example(characters[0], primary_k, figure_dir / "example_reconstruction.pdf")
+    plot_runge(characters[0], 20, 5, figure_dir / "runge_phenomenon.pdf")
+    print(f"Saved PDF figures in {figure_dir}")
 
-    if args.data:
-        characters = load_uci_characters(args.data, args.max_per_letter)
-        print(f"Loaded {len(characters)} characters from {args.data}")
-    else:
-        characters = synthetic_characters()
-        print(f"No --data given: using {len(characters)} synthetic test letters")
 
-    os.makedirs(FIG_DIR, exist_ok=True)
-    rows = run_experiment(characters)
-    save_table(rows, "results.csv")
+def main(argv=None):
+    from evaluation import main as evaluate
 
-    print(f"\n{'Method':20s} {'% kept':>7s} {'median RMSE':>12s}")
-    for r in rows:
-        print(f"{r['method']:20s} {r['percent_kept']:7.1f} {r['median_rmse']:12.4g}")
-
-    plot_error_vs_points(rows, os.path.join(FIG_DIR, "error_vs_points.pdf"))
-    plot_example(characters[0], 10, os.path.join(FIG_DIR, "example_reconstruction.pdf"))
-    plot_runge(characters[0], 20, 5, os.path.join(FIG_DIR, "runge_phenomenon.pdf"))
-    print("\nSaved results.csv and figures/*.pdf")
+    return evaluate(argv, on_complete=_save_pdf_figures)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

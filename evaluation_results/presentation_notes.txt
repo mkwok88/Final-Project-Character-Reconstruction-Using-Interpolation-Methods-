@@ -1,0 +1,17 @@
+Slide 1 - The handwriting dataset
+These are 2,858 real UCI trajectories covering 20 letters from one writer; the examples are representative median-length samples. Positions come from integrating the supplied x/y velocities, so the findings describe reconstruction of this dataset reference.
+
+Slide 2 - Reconstructing missing points
+For sample 1741 ('e'), keeping every 10th point plus both endpoints leaves 12 of 109 points; the spline estimates positions at every original time. Only removed points are scored, with RMSE divided by the reference character's bounding-box diagonal to compare differently sized letters.
+
+Slide 3 - Median error comparison
+At k=10, an average of 11.08% of points is kept; the median is the middle trajectory error after sorting all sample errors. Cubic spline's median is 73.87% smaller than linear's median, so the 74% callout compares aggregate medians rather than promising that reduction for every trajectory.
+
+Slide 4 - The same letter, reconstructed three ways
+All three methods reconstruct the same real letter using exactly the same retained points. The displayed errors belong to this individual sample, chosen near the median spline error, and differ from dataset-wide medians.
+
+Slide 5 - Sampling levels
+Cubic spline has the lowest median error at 6 of the six sampling levels. Lagrange's very large errors remain in the table, and the measured retained percentages include the mandatory endpoints.
+
+Slide 6 - Comparison across letters
+At k=10, cubic spline has the lowest median error among all three methods for 20 of the 20 letters; the paired dots make its comparison with linear easy to see. These results come from one writer and should not be generalized to all handwriting or writers.
